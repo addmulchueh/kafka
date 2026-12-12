@@ -56,7 +56,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -128,10 +127,7 @@ public class RaftClusterInvocationContext implements TestTemplateInvocationConte
     public List<Extension> getAdditionalExtensions() {
         RaftClusterInstance clusterInstance = new RaftClusterInstance(clusterConfig, isCombined);
         return List.of(
-                (BeforeEachCallback) context -> {
-                    clusterInstance.format();
-                    clusterInstance.start();
-                },
+                (BeforeEachCallback) context -> clusterInstance.start(),
                 (AfterTestExecutionCallback) context -> clusterInstance.stop(),
                 new ClusterInstanceParameterResolver(clusterInstance)
         );
@@ -140,7 +136,6 @@ public class RaftClusterInvocationContext implements TestTemplateInvocationConte
     private static class RaftClusterInstance implements ClusterInstance {
 
         private final ClusterConfig clusterConfig;
-        final AtomicBoolean stopped = new AtomicBoolean(false);
         private KafkaClusterTestKit clusterTestKit;
         private final boolean isCombined;
         private final ListenerName listenerName;
@@ -235,28 +230,8 @@ public class RaftClusterInvocationContext implements TestTemplateInvocationConte
             return clusterTestKit;
         }
 
-        public void start() {
-            try {
-                clusterTestKit.startup();
-                waitForCondition(
-                        () -> this.clusterTestKit.brokers().values().stream().allMatch(
-                                brokers -> brokers.brokerState() == BrokerState.RUNNING
-                        ), "Broker never made it to RUNNING state.");
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to start Raft server", e);
-            }
-        }
-
-        @Override
         public void stop() {
-            if (stopped.compareAndSet(false, true)) {
-                Utils.closeQuietly(clusterTestKit, "cluster");
-            }
-        }
-
-        @Override
-        public boolean stopped() {
-            return stopped.get();
+            Utils.closeQuietly(clusterTestKit, "cluster");
         }
 
         @Override
@@ -316,7 +291,7 @@ public class RaftClusterInvocationContext implements TestTemplateInvocationConte
             }
         }
 
-        public void format() throws Exception {
+        public void start() throws Exception {
             Map<String, Feature> nameToSupportedFeature = new TreeMap<>();
             Feature.PRODUCTION_FEATURES.forEach(feature -> nameToSupportedFeature.put(feature.featureName(), feature));
             Map<String, Short> newFeatureLevels = new TreeMap<>();
@@ -381,6 +356,11 @@ public class RaftClusterInvocationContext implements TestTemplateInvocationConte
             builder.setStandalone(clusterConfig.standalone());
             this.clusterTestKit = builder.build();
             this.clusterTestKit.format();
+            this.clusterTestKit.startup();
+            waitForCondition(
+                    () -> this.clusterTestKit.brokers().values().stream().allMatch(
+                            brokers -> brokers.brokerState() == BrokerState.RUNNING
+                    ), "Broker never made it to RUNNING state.");
         }
 
         private BrokerServer findBrokerOrThrow(int brokerId) {

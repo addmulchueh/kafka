@@ -257,10 +257,6 @@ public interface ClusterInstance {
 
     //---------------------------[modify]---------------------------//
 
-    void stop();
-
-    boolean stopped();
-
     void shutdownBroker(int brokerId);
 
     void startBroker(int brokerId);
